@@ -73,6 +73,20 @@ MOCK_PROTOCOL = (
 )
 
 
+MIME_BY_EXT = {
+    ".mp4": "video/mp4", ".mov": "video/quicktime", ".mkv": "video/x-matroska",
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+}
+
+
+def mime_for(path: Path) -> str:
+    """Явний MIME-тип: Windows-реєстр іноді не знає .mp4, і Gemini відмовляє."""
+    try:
+        return MIME_BY_EXT[path.suffix.lower()]
+    except KeyError:
+        raise ValueError(f"Непідтримуваний формат файлу: {path.suffix}")
+
+
 def make_protocol(path: Path) -> str:
     """Повертає текст протоколу. Текстовий транскрипт іде напряму, аудіо через Files API."""
     if os.environ.get("PROTOCOL_MOCK"):          # тестовий режим: без Gemini
@@ -82,7 +96,7 @@ def make_protocol(path: Path) -> str:
     if path.suffix.lower() == ".txt":
         content = [PROMPT + "\n\nТранскрипт:\n" + path.read_text(encoding="utf-8")]
     else:
-        uploaded = client.files.upload(file=str(path))
+        uploaded = client.files.upload(file=str(path), config={"mime_type": mime_for(path)})
         while uploaded.state.name == "PROCESSING":   # чекаємо, поки файл обробиться
             time.sleep(5)
             uploaded = client.files.get(name=uploaded.name)
@@ -154,6 +168,21 @@ def send_email(to: list[str], attachment: Path, subject: str) -> None:
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
         smtp.login(user, os.environ["SMTP_PASSWORD"])
         smtp.send_message(msg)
+
+
+def send_telegram_document(path: Path, caption: str) -> None:
+    """Надсилає файл (docx) у групу. Без TG_BOT_TOKEN/TG_CHAT_ID нічого не робить."""
+    token = os.environ.get("TG_BOT_TOKEN")
+    chat = os.environ.get("TG_CHAT_ID")
+    if not token or not chat:
+        return
+    with open(path, "rb") as fh:
+        requests.post(
+            f"https://api.telegram.org/bot{token}/sendDocument",
+            data={"chat_id": chat, "caption": caption},
+            files={"document": (path.name, fh)},
+            timeout=60,
+        ).raise_for_status()
 
 
 def send_telegram(text: str) -> None:

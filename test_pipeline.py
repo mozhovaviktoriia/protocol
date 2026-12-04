@@ -7,6 +7,7 @@ import os
 os.environ["PROTOCOL_MOCK"] = "1"
 
 import io
+from pathlib import Path
 
 import pytest
 from werkzeug.security import generate_password_hash
@@ -77,3 +78,72 @@ def test_anonymous_is_redirected_to_login(env):
     resp = client.get("/")
     assert resp.status_code == 302
     assert "/login" in resp.headers["Location"]
+
+
+def test_drive_processes_new_and_skips_done(env, monkeypatch):
+    import drive_sync as ds
+
+    monkeypatch.setattr(ds, "JOURNAL", env / "journal.json")
+    monkeypatch.setattr(ds, "UPLOADS", env / "uploads")
+    monkeypatch.setattr(pp, "TEMPLATE", env / "tpl.docx")  # з фікстури env
+    fake_files = [{"id": "abc123", "name": "meet-rec.mp4", "createdTime": "2026-12-02T20:43:22Z"}]
+    monkeypatch.setattr(ds, "list_media", lambda folder: fake_files)
+    downloads = []
+
+    def fake_download(file_id, name):
+        downloads.append(file_id)
+        path = env / f"{file_id}.mp4"
+        path.write_bytes(b"fake")
+        return path
+
+    monkeypatch.setattr(ds, "download", fake_download)
+    monkeypatch.setattr(ds, "upload_protocol", lambda path, folder: None)
+
+    assert ds.process_new("folder") == "Готово"
+    journal = ds.load_journal()
+    assert journal["abc123"]["status"] == "done"
+    assert journal["abc123"]["protocol"].endswith(".docx")
+    assert (pp.OUT_DIR / journal["abc123"]["protocol"]).exists()
+
+    ds.process_new("folder")  # другий запуск не має скачувати файл знову
+    assert downloads == ["abc123"]
+
+
+def test_local_folder_is_processed(env, monkeypatch, tmp_path):
+    import drive_sync as ds
+
+    rec = tmp_path / "Записи" / "Meet"
+    rec.mkdir(parents=True)
+    (rec / "zustrich.mp3").write_bytes(b"fake audio")
+    (rec / "notes.txt").write_text("не відео", encoding="utf-8")  # має ігноруватись
+    monkeypatch.setattr(ds, "JOURNAL", env / "journal_local.json")
+    monkeypatch.setenv("DRIVE_LOCAL_FOLDER", str(rec.parent))
+
+    files = ds.list_files(str(rec.parent))
+    assert [f["name"] for f in files] == ["zustrich.mp3"]
+    assert ds.process_new("ignored") == "Готово"
+    journal = ds.load_journal()
+    (entry,) = journal.values()
+    assert entry["status"] == "done"
+    assert (pp.OUT_DIR / entry["protocol"]).exists()
+
+
+def test_bot_commands_only_from_group(env, monkeypatch):
+    import tg_bot
+
+    monkeypatch.setattr(tg_bot.ds, "status", lambda: {
+        "running": False, "last_error": "",
+        "journal": {"a": {"status": "done"},
+                    "b": {"status": "error", "name": "x.mp4", "error": "503"}}})
+    reply = tg_bot.handle_text("/status@MyBot", 123, "123", "")
+    assert "Оброблено протоколів: 1" in reply and "x.mp4" in reply
+    assert tg_bot.handle_text("/status", 999, "123", "") is None  # чужа група
+    assert tg_bot.handle_text("привіт всім", 123, "123", "") is None
+    assert "/process" in tg_bot.handle_text("/help", 123, "123", "")
+
+
+def test_mime_for_known_and_unknown_formats():
+    assert pp.mime_for(Path("запис.MP4")) == "video/mp4"
+    assert pp.mime_for(Path("a.mp3")) == "audio/mpeg"
+    with pytest.raises(ValueError):
+        pp.mime_for(Path("a.docx"))
