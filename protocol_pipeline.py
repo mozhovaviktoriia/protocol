@@ -79,12 +79,27 @@ MIME_BY_EXT = {
 }
 
 
+def sniff_mime(path: Path) -> str:
+    """Визначає тип за першими байтами файлу, якщо розширення немає або невідоме."""
+    with open(path, "rb") as fh:
+        head = fh.read(12)
+    if head[4:8] == b"ftyp":
+        return "video/mp4"
+    if head[:4] == b"\x1a\x45\xdf\xa3":
+        return "video/x-matroska"
+    if head[:3] == b"ID3" or head[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mpeg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "audio/wav"
+    raise ValueError(f"Непідтримуваний формат файлу: {path.name}")
+
+
 def mime_for(path: Path) -> str:
-    """Явний MIME-тип: Windows-реєстр іноді не знає .mp4, і Gemini відмовляє."""
-    try:
-        return MIME_BY_EXT[path.suffix.lower()]
-    except KeyError:
-        raise ValueError(f"Непідтримуваний формат файлу: {path.suffix}")
+    """Явний MIME-тип: спочатку за розширенням, інакше за вмістом файлу."""
+    ext = path.suffix.lower()
+    if ext in MIME_BY_EXT:
+        return MIME_BY_EXT[ext]
+    return sniff_mime(path)
 
 
 def make_protocol(path: Path) -> str:

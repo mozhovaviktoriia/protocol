@@ -142,8 +142,20 @@ def test_bot_commands_only_from_group(env, monkeypatch):
     assert "/process" in tg_bot.handle_text("/help", 123, "123", "")
 
 
-def test_mime_for_known_and_unknown_formats():
+def test_mime_for_known_and_unknown_formats(tmp_path):
     assert pp.mime_for(Path("запис.MP4")) == "video/mp4"
     assert pp.mime_for(Path("a.mp3")) == "audio/mpeg"
+    docx = tmp_path / "a.docx"
+    docx.write_bytes(b"not media")
     with pytest.raises(ValueError):
-        pp.mime_for(Path("a.docx"))
+        pp.mime_for(docx)
+
+
+def test_mime_sniffed_when_no_extension(tmp_path):
+    video = tmp_path / "qpp-trbj-dap (2026-12-02 17 11 GMT)"
+    video.write_bytes(b"\x00\x00\x00\x20ftypisom" + b"\x00" * 32)
+    assert pp.mime_for(video) == "video/mp4"
+    unknown = tmp_path / "noname"
+    unknown.write_bytes(b"hello world, plain text")
+    with pytest.raises(ValueError):
+        pp.mime_for(unknown)
