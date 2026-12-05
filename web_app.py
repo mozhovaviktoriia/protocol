@@ -206,4 +206,4 @@ def download(name):
 
 
 if __name__ == "__main__":
-    app.run(debug=TEST_MODE, port=5050)
+    app.run(debug=TEST_MODE, port=8000)
