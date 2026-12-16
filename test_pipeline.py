@@ -80,6 +80,16 @@ def test_anonymous_is_redirected_to_login(env):
     assert "/login" in resp.headers["Location"]
 
 
+def test_home_page_does_not_show_drive_link(env):
+    client = web_app.app.test_client()
+    client.post("/login", data={"username": "test", "password": "pw"})
+
+    resp = client.get("/")
+
+    assert resp.status_code == 200
+    assert "Записи з Google Drive".encode("utf-8") not in resp.data
+
+
 def test_drive_page_explains_folder_configuration(env, monkeypatch):
     monkeypatch.delenv("DRIVE_LOCAL_FOLDER", raising=False)
     monkeypatch.delenv("DRIVE_FOLDER_ID", raising=False)

@@ -54,7 +54,6 @@ PAGE = """<!doctype html>
 <body><main>
   <h1>Протокол зустрічі</h1>
   <div class="hint">Запис (mp3, mp4) або текст транскрипта (.txt) -> протокол за шаблоном кафедри</div>
-  <p><a href="{{ url_for('drive_page') }}">Записи з Google Drive</a></p>
   {% if test_mode %}<div class="test">Тестовий режим: Gemini не викликається, протокол умовний, листи не надсилаються.</div>{% endif %}
   {% for msg in get_flashed_messages() %}<div class="err">{{ msg }}</div>{% endfor %}
 
