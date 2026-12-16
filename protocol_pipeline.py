@@ -1,17 +1,14 @@
 """
-Заготовка: запис зустрічі -> протокол (Gemini) -> docx за шаблоном -> лист і Telegram.
+Заготовка: запис зустрічі -> протокол (Gemini) -> docx за шаблоном -> лист.
 
 Встановлення:
-    pip install google-genai python-docx requests
+    pip install google-genai python-docx
     ffmpeg (потрібен лише якщо подаєте mp4/mov/mkv)
 
 Налаштування (змінні середовища):
     GEMINI_API_KEY   ключ з aistudio.google.com
     SMTP_USER        адреса Gmail/Workspace, з якої йде лист
     SMTP_PASSWORD    пароль застосунку (App Password), не звичайний пароль
-    TG_BOT_TOKEN     токен бота (необов'язково)
-    TG_CHAT_ID       id групи (необов'язково)
-
 Запуск:
     python protocol_pipeline.py запис.mp3 --date 02.12.2026 --to a@x.ua b@x.ua
     python protocol_pipeline.py транскрипт.txt --date 02.12.2026 --no-send
@@ -27,7 +24,6 @@ from datetime import date, datetime
 from email.message import EmailMessage
 from pathlib import Path
 
-import requests
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.text.paragraph import Paragraph
@@ -185,33 +181,6 @@ def send_email(to: list[str], attachment: Path, subject: str) -> None:
         smtp.send_message(msg)
 
 
-def send_telegram_document(path: Path, caption: str) -> None:
-    """Надсилає файл (docx) у групу. Без TG_BOT_TOKEN/TG_CHAT_ID нічого не робить."""
-    token = os.environ.get("TG_BOT_TOKEN")
-    chat = os.environ.get("TG_CHAT_ID")
-    if not token or not chat:
-        return
-    with open(path, "rb") as fh:
-        requests.post(
-            f"https://api.telegram.org/bot{token}/sendDocument",
-            data={"chat_id": chat, "caption": caption},
-            files={"document": (path.name, fh)},
-            timeout=60,
-        ).raise_for_status()
-
-
-def send_telegram(text: str) -> None:
-    token = os.environ.get("TG_BOT_TOKEN")
-    chat = os.environ.get("TG_CHAT_ID")
-    if not token or not chat:
-        return
-    requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        data={"chat_id": chat, "text": text},
-        timeout=30,
-    )
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("source", type=Path, help="mp3/mp4/wav або .txt з транскриптом")
@@ -233,7 +202,6 @@ def main() -> None:
         if args.to:
             send_email(args.to, out, f"Протокол зустрічі {args.date}")
             print("Лист надіслано:", ", ".join(args.to))
-        send_telegram(f"Протокол зустрічі {args.date} створено. Перегляньте на пошті.")
 
 
 if __name__ == "__main__":

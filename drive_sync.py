@@ -165,7 +165,6 @@ def process_new(folder_id: str) -> str:
 
                 journal[f["id"]].update(status="done", protocol=out.name,
                                         drive_link=link, updated=_now())
-                pp.send_telegram_document(out, f"Протокол: {f['name']} ({date_str})")
             except Exception as exc:
                 journal[f["id"]].update(status="error", error=str(exc), updated=_now())
                 _state["last_error"] = f"{f['name']}: {exc}"

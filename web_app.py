@@ -18,7 +18,6 @@ from flask import Flask, flash, redirect, render_template_string, request, send_
 from werkzeug.security import check_password_hash
 
 import drive_sync as ds
-import tg_bot
 import protocol_pipeline as pp
 
 UPLOADS = Path("uploads")
@@ -28,7 +27,6 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET", "dev-only-change-me")
 ADMIN_USER = os.environ.get("ADMIN_USER", "")
 ADMIN_PASSWORD_HASH = os.environ.get("ADMIN_PASSWORD_HASH", "")
-PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 TEST_MODE = bool(os.environ.get("PROTOCOL_MOCK"))
 
 PAGE = """<!doctype html>
@@ -239,12 +237,6 @@ def run():
         except Exception as exc:
             flash(f"Лист не надіслано: {exc}. Протокол збережено.")
 
-    if not TEST_MODE:
-        try:
-            pp.send_telegram_document(out, f"Протокол зустрічі {doc_date}")
-        except Exception as exc:
-            flash(f"Telegram не надіслано: {exc}")
-
     return render(result=out.name, preview=protocol)
 
 
@@ -296,5 +288,4 @@ def drive_process():
 
 
 if __name__ == "__main__":
-    tg_bot.start_polling()
     app.run(debug=TEST_MODE, port=5000, use_reloader=False)

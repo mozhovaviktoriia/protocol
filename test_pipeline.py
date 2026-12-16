@@ -128,20 +128,6 @@ def test_local_folder_is_processed(env, monkeypatch, tmp_path):
     assert (pp.OUT_DIR / entry["protocol"]).exists()
 
 
-def test_bot_commands_only_from_group(env, monkeypatch):
-    import tg_bot
-
-    monkeypatch.setattr(tg_bot.ds, "status", lambda: {
-        "running": False, "last_error": "",
-        "journal": {"a": {"status": "done"},
-                    "b": {"status": "error", "name": "x.mp4", "error": "503"}}})
-    reply = tg_bot.handle_text("/status@MyBot", 123, "123", "")
-    assert "Оброблено протоколів: 1" in reply and "x.mp4" in reply
-    assert tg_bot.handle_text("/status", 999, "123", "") is None  # чужа група
-    assert tg_bot.handle_text("привіт всім", 123, "123", "") is None
-    assert "/process" in tg_bot.handle_text("/help", 123, "123", "")
-
-
 def test_mime_for_known_and_unknown_formats(tmp_path):
     assert pp.mime_for(Path("запис.MP4")) == "video/mp4"
     assert pp.mime_for(Path("a.mp3")) == "audio/mpeg"
