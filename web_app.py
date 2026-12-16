@@ -155,7 +155,7 @@ a { color:#5b4fd6; }
 </style></head><body><main>
 <p><a href="{{ url_for('index') }}">← Назад</a></p>
 <h1 style="font-size:22px;margin:0 0 6px">Записи з Google Drive</h1>
-{% if not configured %}<div class="err">Не задано DRIVE_FOLDER_ID. Вкажіть ID папки із записами.</div>{% endif %}
+{% if not configured %}<div class="err">Не задано папку із записами. Для локальної папки вкажіть DRIVE_LOCAL_FOLDER, для Google Drive API — DRIVE_FOLDER_ID.</div>{% endif %}
 {% for msg in get_flashed_messages() %}<div class="msg">{{ msg }}</div>{% endfor %}
 {% if last_error %}<div class="err">Остання помилка: {{ last_error }}</div>{% endif %}
 {% if configured %}

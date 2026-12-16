@@ -80,6 +80,19 @@ def test_anonymous_is_redirected_to_login(env):
     assert "/login" in resp.headers["Location"]
 
 
+def test_drive_page_explains_folder_configuration(env, monkeypatch):
+    monkeypatch.delenv("DRIVE_LOCAL_FOLDER", raising=False)
+    monkeypatch.delenv("DRIVE_FOLDER_ID", raising=False)
+    client = web_app.app.test_client()
+    client.post("/login", data={"username": "test", "password": "pw"})
+
+    resp = client.get("/drive")
+
+    assert resp.status_code == 200
+    assert b"DRIVE_LOCAL_FOLDER" in resp.data
+    assert b"DRIVE_FOLDER_ID" in resp.data
+
+
 def test_drive_processes_new_and_skips_done(env, monkeypatch):
     import drive_sync as ds
 
