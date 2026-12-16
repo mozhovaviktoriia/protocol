@@ -64,8 +64,13 @@ def list_local(folder: str) -> list[dict]:
     base = Path(folder)
     files = []
     for path in sorted(base.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in LOCAL_EXT:
+        if not path.is_file():
             continue
+        if path.suffix.lower() not in LOCAL_EXT:
+            try:
+                pp.mime_for(path)
+            except ValueError:
+                continue
         mtime = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
         files.append({
             "id": hashlib.sha1(str(path.resolve()).encode("utf-8")).hexdigest()[:16],
