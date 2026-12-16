@@ -17,6 +17,8 @@ from functools import wraps
 from flask import Flask, flash, redirect, render_template_string, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash
 
+import drive_sync as ds
+import tg_bot
 import protocol_pipeline as pp
 
 UPLOADS = Path("uploads")
@@ -54,6 +56,7 @@ PAGE = """<!doctype html>
 <body><main>
   <h1>Протокол зустрічі</h1>
   <div class="hint">Запис (mp3, mp4) або текст транскрипта (.txt) -> протокол за шаблоном кафедри</div>
+  <p><a href="{{ url_for('drive_page') }}">Записи з Google Drive</a></p>
   {% if test_mode %}<div class="test">Тестовий режим: Gemini не викликається, протокол умовний, листи не надсилаються.</div>{% endif %}
   {% for msg in get_flashed_messages() %}<div class="err">{{ msg }}</div>{% endfor %}
 
@@ -109,6 +112,8 @@ button { width:100%; background:#5b4fd6; color:#fff; border:0; padding:10px; bor
 def login_required(view):
     @wraps(view)
     def wrapper(*args, **kwargs):
+        if os.environ.get("AUTH_DISABLED") == "1":   # лише для локального тесту, не на хостингу
+            return view(*args, **kwargs)
         if not session.get("auth"):
             return redirect(url_for("login"))
         return view(*args, **kwargs)
@@ -133,6 +138,51 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("login"))
+
+
+DRIVE_PAGE = """<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>Записи з Drive</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font-family: system-ui, sans-serif; background:#f4f5f8; margin:0; color:#222; }
+main { max-width: 900px; margin: 40px auto; background:#fff; padding: 28px 32px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+table { width:100%; border-collapse: collapse; font-size: 14px; margin-top: 14px; }
+th, td { text-align:left; padding: 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+.st-done { color:#2a7; font-weight:600; } .st-error { color:#b00; font-weight:600; }
+.st-processing, .st-new { color:#777; }
+button { background:#5b4fd6; color:#fff; border:0; padding:10px 18px; border-radius:8px; cursor:pointer; font-size:15px; }
+button:disabled { background:#aaa; }
+.msg { background:#eef; border:1px solid #bbd; padding:8px 12px; border-radius:8px; margin:12px 0; }
+.err { background:#fde2e2; border:1px solid #e88; padding:8px 12px; border-radius:8px; margin:12px 0; }
+a { color:#5b4fd6; }
+</style></head><body><main>
+<p><a href="{{ url_for('index') }}">← Назад</a></p>
+<h1 style="font-size:22px;margin:0 0 6px">Записи з Google Drive</h1>
+{% if not configured %}<div class="err">Не задано DRIVE_FOLDER_ID. Вкажіть ID папки із записами.</div>{% endif %}
+{% for msg in get_flashed_messages() %}<div class="msg">{{ msg }}</div>{% endfor %}
+{% if last_error %}<div class="err">Остання помилка: {{ last_error }}</div>{% endif %}
+{% if configured %}
+<form method="post" action="{{ url_for('drive_process') }}">
+  <button type="submit" {% if running %}disabled{% endif %}>{% if running %}Обробка триває…{% else %}Обробити нові записи{% endif %}</button>
+</form>
+{% endif %}
+<table>
+  <tr><th>Файл</th><th>Створено</th><th>Статус</th><th>Протокол</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td>{{ r.name }}</td>
+    <td>{{ r.created }}</td>
+    <td class="st-{{ r.status }}">{{ r.label }}{% if r.error %}<br><small>{{ r.error }}</small>{% endif %}</td>
+    <td>{% if r.protocol %}<a href="{{ url_for('download', name=r.protocol) }}">{{ r.protocol }}</a>{% endif %}
+        {% if r.link %}<br><a href="{{ r.link }}" target="_blank">відкрити в Drive</a>{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4">Записів не знайдено.</td></tr>
+  {% endfor %}
+</table>
+<p style="color:#777;font-size:13px">Сторінка оновлюється після натискання кнопки. Статус «error» можна перезапустити повторним натисканням.</p>
+</main></body></html>"""
+
+LABELS = {"done": "готово", "error": "помилка", "processing": "обробляється", "new": "новий"}
 
 
 def list_protocols():
@@ -191,8 +241,7 @@ def run():
 
     if not TEST_MODE:
         try:
-            link = f"{PUBLIC_URL}/files/{out.name}" if PUBLIC_URL else out.name
-            pp.send_telegram(f"Протокол зустрічі {doc_date} готовий. Перегляньте: {link}")
+            pp.send_telegram_document(out, f"Протокол зустрічі {doc_date}")
         except Exception as exc:
             flash(f"Telegram не надіслано: {exc}")
 
@@ -205,5 +254,47 @@ def download(name):
     return send_from_directory(pp.OUT_DIR.resolve(), name, as_attachment=True)
 
 
+@app.get("/drive")
+@login_required
+def drive_page():
+    folder = os.environ.get("DRIVE_LOCAL_FOLDER") or os.environ.get("DRIVE_FOLDER_ID", "")
+    st = ds.status()
+    rows = []
+    if folder:
+        try:
+            files = ds.list_files(folder)
+        except Exception as exc:
+            files = []
+            flash(f"Не вдалося прочитати Drive: {exc}")
+        for f in files:
+            e = st["journal"].get(f["id"], {})
+            status = e.get("status", "new")
+            rows.append({
+                "name": f["name"],
+                "created": f.get("createdTime", "")[:16].replace("T", " "),
+                "status": status,
+                "label": LABELS.get(status, status),
+                "error": e.get("error", ""),
+                "protocol": e.get("protocol", ""),
+                "link": e.get("drive_link"),
+            })
+    return render_template_string(DRIVE_PAGE, rows=rows, configured=bool(folder),
+                                  running=st["running"], last_error=st["last_error"], LABELS=LABELS)
+
+
+@app.post("/drive/process")
+@login_required
+def drive_process():
+    folder = os.environ.get("DRIVE_LOCAL_FOLDER") or os.environ.get("DRIVE_FOLDER_ID", "")
+    if not folder:
+        flash("Не задано DRIVE_LOCAL_FOLDER або DRIVE_FOLDER_ID.")
+    elif ds.start_background(folder):
+        flash("Обробку запущено. Оновіть сторінку через кілька хвилин.")
+    else:
+        flash("Обробка вже виконується.")
+    return redirect(url_for("drive_page"))
+
+
 if __name__ == "__main__":
-    app.run(debug=TEST_MODE, port=8000)
+    tg_bot.start_polling()
+    app.run(debug=TEST_MODE, port=5000, use_reloader=False)
