@@ -66,7 +66,10 @@ def list_local(folder: str) -> list[dict]:
     for path in sorted(base.rglob("*")):
         if not path.is_file():
             continue
-        if path.suffix.lower() not in LOCAL_EXT:
+        suffix = path.suffix.lower()
+        if suffix not in LOCAL_EXT:
+            if suffix:
+                continue
             try:
                 pp.mime_for(path)
             except ValueError:

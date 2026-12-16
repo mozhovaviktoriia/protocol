@@ -149,6 +149,7 @@ def test_local_folder_finds_extensionless_media(tmp_path):
     video = folder / "qpp-trbj-dap (2026-12-02 17 11 GMT)"
     video.write_bytes(b"\x00\x00\x00\x20ftypisom" + b"\x00" * 32)
     (folder / "desktop.ini").write_text("metadata", encoding="utf-8")
+    (folder / "meeting-notes.gdoc").write_bytes(b"Google Docs placeholder")
 
     files = ds.list_local(str(folder.parent))
 
